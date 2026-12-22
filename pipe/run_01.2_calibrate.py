@@ -20,8 +20,6 @@ if __name__ == "__main__":
                         help='number of exposures to run in a chunk')
     parser.add_argument('-s','--survey',default='refcat2',
                         help='calibration survey')
-    parser.add_argument('-b','--band',default=None,type=str,action='append',
-                        help='band to submit')
     parser.add_argument('--expmin',default=0,type=int,
                         help='minimum exposure number')
     parser.add_argument('--expmax',default=np.inf,type=int,
@@ -30,7 +28,7 @@ if __name__ == "__main__":
                         help='transformation type')
     args = parser.parse_args()
 
-    config = yaml.safe_load(open(args.config))
+    config = args.config
     zpsdir = mkdir(config['zpsdir'])
     explist = config['explist']
 
@@ -45,7 +43,7 @@ if __name__ == "__main__":
     #sel &= (exposures['propid'] == '2012B-0001')
     exposures = exposures[sel]
 
-    bands = config['bands'] if args.band is None else args.band
+    bands = config['bands'] if args.bands is None else args.bands
     outbase = config['zpsbase']
     #procbase = '{expnum}.log'
     procbase = 'D{expnum:08d}_{band}_25_r1p1_immask.fits.fz'
@@ -76,7 +74,9 @@ if __name__ == "__main__":
                 # Use try/except to minimize filesystem calls
                 # NOTE: Remove first os.path.exists(filename) for speed
                 if not args.force and os.path.exists(filename):
-                    procfile = os.path.join(e['path'],procbase.format(**edict))
+                    procfile = e['path']
+                    if not os.path.isfile(procfile):
+                        procfile = os.path.join(e['path'],procbase.format(**edict))
                     try:
                         if getmtime(procfile) < getmtime(filename): 
                             # Both files exist and processing is older

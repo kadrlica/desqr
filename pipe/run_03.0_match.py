@@ -1,7 +1,5 @@
 #!/usr/bin/env python
-"""
-Match catalog objects within healpix.
-"""
+"""Match catalog objects within healpix."""
 import os
 import time
 import subprocess
@@ -12,15 +10,14 @@ import fitsio
 import numpy as np
 import healpy as hp
 
-from utils import mkdir
-from const import OBJECT_ID
+from desqr.utils import mkdir
+from desqr.const import OBJECT_ID
 
 if __name__ == "__main__":
-    from parser import Parser
+    from desqr.parser import Parser
     parser = Parser(description=__doc__)
-    parser.set_defaults(njobs=12) 
-    parser.add_argument('-m','--mlimit',default=40,type=int,
-                        help='memory limit (GB)')
+    parser.set_defaults(njobs=12)
+    parser.set_defaults(mlimit=40) # GB
     args = parser.parse_args()
 
     config = args.config
@@ -29,7 +26,7 @@ if __name__ == "__main__":
     radius = config['radius']
     force = '-f' if args.force else ''
     mlimit = '-m %s'%args.mlimit if args.mlimit else ''
-
+    
     if args.pix: pixels = args.pix
     else: pixels = np.arange(hp.nside2npix(config['nside']))
 
@@ -58,8 +55,8 @@ if __name__ == "__main__":
 
         logfile = os.path.join(logdir,'hpx_%05d.log'%pix)
 
-        params=(radius,force,mlimit,' '.join(infiles))
-        cmd = 'match.py -r %s %s %s %s'%params
+        params=(radius, force, mlimit, ' '.join(infiles))
+        cmd = 'match.py --type pairs --split -r %s %s %s %s'%params
         submit = 'csub -q %s -o %s -n %s %s'%(args.queue,logfile,args.njobs,cmd)
         if args.verbose: print(submit)
         if not args.dryrun: subprocess.call(submit,shell=True)

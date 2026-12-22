@@ -4,7 +4,8 @@ Skim data from a file.
 """
 import logging
 import fitsio
-import utils
+
+from desqr import utils
 
 if __name__ == "__main__":
     import argparse

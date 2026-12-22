@@ -10,11 +10,12 @@ import glob
 
 import fitsio
 
-from utils import isstring, mkdir
+from desqr.utils import isstring, mkdir
 
 if __name__ == "__main__":
-    from parser import Parser
+    from desqr.parser import Parser
     parser = Parser(description=__doc__)
+    parser.set_defaults(njobs=16) # I/O limited
     args = parser.parse_args()
 
     config  = args.config
@@ -78,7 +79,7 @@ if __name__ == "__main__":
             
             cmd = 'zeropoint.py %(force)s %(infile)s %(zpfile)s %(blacklist)s'%params
 
-            # Apply extinction to hpx files
+            # Apply extinction to hpx files (usually not done)
             #if False: 
             #    params['extinction'] = '-e %s'%ebv if ebv else ''
             #    cmd += "; extinction.py %(force)s %(infile)s %(extinction)s"%params
@@ -86,7 +87,6 @@ if __name__ == "__main__":
             if args.queue == 'local': submit = cmd
             else: submit = 'csub -o %s -n %s "%s"'%(logfile,args.njobs,cmd)
                 
-
             if args.verbose: print(submit)
                 
             if not args.dryrun: subprocess.call(submit,shell=True)

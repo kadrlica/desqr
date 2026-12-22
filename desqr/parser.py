@@ -17,6 +17,8 @@ class Parser(argparse.ArgumentParser):
         self.add_argument('configfile')
         self.add_argument('--dryrun',action='store_true',
                           help='run in dryrun mode')
+        self.add_argument('--debug',action='store_true',
+                          help='run in debug mode')
         self.add_argument('-b', '--bands', action='append',
                           default=None)
         self.add_argument('-f','--force',action='store_true',
@@ -49,13 +51,13 @@ class Parser(argparse.ArgumentParser):
         pixels = []
         for pix in opts.pix:
             try:
-                pixlist = np.genfromtxt(pix).to_list()
+                pixlist = np.genfromtxt(pix).tolist()
             except FileNotFoundError: 
                 pixlist = [int(pix)]
                 
             pixels += pixlist
                 
-        opts.pix = pixels
+        opts.pix = np.unique(pixels).tolist()
         
     def parse_args(self, *args, **kwargs):
         opts = super(Parser,self).parse_args(*args,**kwargs)

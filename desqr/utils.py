@@ -12,6 +12,9 @@ import warnings
 import numpy as np
 import numpy.lib.recfunctions as rfn
 from numpy.lib import NumpyVersion
+from scipy.stats import median_abs_deviation
+import scipy.ndimage as nd
+
 import fitsio
 import healpy as hp
 
@@ -465,7 +468,7 @@ def merge_columns(filename, df, columns, on='EXPNUM', force=False):
     """
     import pandas as pd
     logger.info("Merging columns: %s"%filename)
-    data = fitsio.read(filename,columns=[on]).byteswap().newbyteorder()
+    data = native_byteorder(fitsio.read(filename,columns=[on]))
 
     merged = pd.DataFrame(data).merge(df,left_on=on,right_on=on)
     assert (merged[on] == data[on]).all()
@@ -533,6 +536,12 @@ def get_local_catalog(ra,dec,radius,catalog,**kwargs):
         basename = 'GaiaSource_%05d.fits'
         columns = ['SOURCE_ID','RA','DEC']
         #mapping.update({'RA':'_RAJ2000', 'DEC':'_DEJ2000'})
+    elif name in ('gaia_dr4'):
+        nside=32
+        dirname = '/data/delve01.b/data/gaia/dr4/healpix'
+        basename = 'GaiaSource_%05d.fits'
+        columns = ['SOURCE_ID','RA','DEC']
+        #mapping.update({'RA':'_RAJ2000', 'DEC':'_DEJ2000'})
     elif 'atlas' in name:
         nside = 32
         #dirname = '/data/des40.b/data/atlas-refcat2/healpix'
@@ -571,6 +580,10 @@ def masked_array(array, badvals=hp.UNSEEN):
         return array
     mask = ~np.isfinite(array) | np.in1d(array, badvals)
     return np.ma.MaskedArray(array, mask=mask, fill_value=np.nan)
+
+def nmad(x):
+    """ Function for calcuating and applying NMAD. """
+    return median_abs_deviation(x, scale='normal', nan_policy='omit')
 
 def calc_peak(hpxmap, bins=100):
     """ Simple peak from histogram. """
@@ -628,6 +641,10 @@ def set_memory_limit(mlimit):
     resource.setrlimit(rsrc, (int(mlimit), int(mlimit)))
     return resource.getrlimit(rsrc)
 
+def native_byteorder(arr):
+    """Return arr in native byte order (no-op if already native)."""
+    return arr.astype(arr.dtype.newbyteorder("="), copy=False)
+        
 def verbose(func):
     """
     Decorator for timing functions
@@ -893,3 +910,67 @@ def angsep(lon1, lat1, lon2, lat2):
     denominator = slat1 * slat2 + clat1 * clat2 * cdlon
 
     return np.degrees(np.arctan2(np.hypot(num1,num2), denominator))
+
+def sphere_centroid(lon, lat, stat='median', labels=None, index=None):
+    """Compute the centroid(s) of points on the sphere.
+
+    Coordinates are converted to unit vectors, reduced component-wise
+    with the requested statistic, and the resultant vector is converted
+    back to angular coordinates. For ``stat='mean'`` this is the
+    standard spherical (vector) mean. For ``stat='median'`` the
+    component-wise median is used, which is not rotation-invariant and
+    is only well-behaved for compact clusters.
+
+    Parameters
+    ----------
+    lon : array_like
+        Longitudes in degrees.
+    lat : array_like
+        Latitudes in degrees, in [-90, 90].
+    stat : {'median', 'mean', 'std'}, optional
+        Reduction statistic applied to each Cartesian component.
+    labels : array_like of int, optional
+        Group label for each point, same length as `lon`. If None
+        (default), all points are treated as a single group via a
+        faster unlabeled code path.
+    index : array_like of int, optional
+        Label values for which to compute centroids. Ignored if
+        `labels` is None; defaults to ``np.unique(labels)``.
+
+    Returns
+    -------
+    lon_out : float or ndarray
+        Centroid longitude(s) in degrees, in [0, 360). Scalar if
+        `labels` is None, otherwise one entry per label in `index`.
+    lat_out : float or ndarray
+        Centroid latitude(s) in degrees, in [-90, 90]. Same shape
+        convention as `lon_out`.
+    """
+    x, y, z = hp.rotator.dir2vec(lon, lat, lonlat=True)
+
+    if stat == 'mean':
+        func, nd_func = np.mean, nd.mean
+    elif stat == 'median':
+        func, nd_func = np.median, nd.median
+    elif stat == 'std':
+        func, nd_func = np.std, nd.standard_deviation
+    else:
+        raise ValueError(f"Unrecognized stat: {stat!r}")
+    
+    if labels is None:
+        # Fast path: single group, no label machinery
+        x_out, y_out, z_out = func(x), func(y), func(z)
+    else:
+        if index is None:
+            index = np.unique(labels)
+        x_out = nd_func(x, labels=labels, index=index)
+        y_out = nd_func(y, labels=labels, index=index)
+        z_out = nd_func(z, labels=labels, index=index)
+
+    norm = np.sqrt(x_out**2 + y_out**2 + z_out**2)
+    if np.any(norm < 1e-8):
+        msg = "Near-degenerate centroid; result unreliable."
+        warnings.warn(msg)
+        
+    lon_out, lat_out = hp.rotator.vec2dir(x_out, y_out, z_out, lonlat=True)
+    return lon_out % 360., lat_out

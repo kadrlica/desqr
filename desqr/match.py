@@ -210,18 +210,22 @@ def match_pairs(lon,lat,radius=1.0,eps=0.0):
     pairs = tree.query_pairs(dist, eps=eps, output_type='ndarray')
     # Clean up memory.
     del tree, coords
-    gc.collect()
 
     # neighbor counts (excluding self)
+    logger.debug("Counting pairs...")
     counts = np.bincount(pairs.ravel(), minlength=nobjs)
      
     # CSR adjacency: symmetrize edges into flat arrays
-    i = np.concatenate([pairs[:, 0], pairs[:, 1]]).astype(np.int32)
-    j = np.concatenate([pairs[:, 1], pairs[:, 0]]).astype(np.int32)
+    i = np.concatenate([pairs[:, 0], pairs[:, 1]], dtype=np.int32)
+    M = len(pairs)
     del pairs
+
     order = np.argsort(i, kind='stable')
-    indices = j[order]
-    del i, j, order
+    order += M
+    order[order >= 2*M] -= 2*M
+    indices = i[order]
+    del i, order
+
     indptr = np.concatenate([[0], np.cumsum(counts)])
     
     # This could probably be improved...

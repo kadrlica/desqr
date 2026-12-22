@@ -50,7 +50,7 @@ def plot_slr(filename,outfile=None,survey='delve',param='wperp'):
 
     cbar_kwargs = dict()
     hpxmap_kwargs = dict(xsize=2000)
-    hist_kwargs = dict()
+    hist_kwargs = dict(stats=True)
 
     if param == 'wperp' or '_wperp_' in filename:    
         label = 'slr wperp (mmag)'
@@ -430,7 +430,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('configfile',help='configuration file')
     parser.add_argument('-t','--type', dest='mag_base',
-                        choices=["best","wavg","mag_psf", "mag_bdf"], default="best",
+                        choices=["best","wavg","psf_mag", "bdf_mag"], default="best",
                         help='type of mag',)
     parser.add_argument('-n','--nside', help='nside', default=128, type=int)
     parser.add_argument('--nproc', default=20, type=int)
@@ -458,7 +458,7 @@ if __name__ == "__main__":
     elif args.mag_base=="wavg":
         mag_base="WAVG_MAG_PSF"
     elif args.mag_base=="psf_mag":
-        mag_base="PSF_MAG"
+        mag_base="PSF_MAG_APER_8"
     elif args.mag_base=="bdf_mag":
         mag_base="BDF_MAG"
     logger.info(f"mag: {mag_base}")
@@ -484,7 +484,8 @@ if __name__ == "__main__":
     filenames = [filebase%p for p in pixels]
     filenames = [f for f in filenames if os.path.exists(f)]
     # This LMC hpx failed
-    filenames = [f for f in filenames if not f.endswith('_11759.fits')]
+    #filenames = [f for f in filenames if not f.endswith('_11759.fits')]
+    #filenames = filenames[:100]
     logger.info(f"Running {len(filenames)} files...")
           
     out=calcWAndLine_files(filenames, bands, colors, nside, processes=args.nproc)
@@ -509,5 +510,5 @@ if __name__ == "__main__":
         print("Plotting %s..."%outfile)
         pngfile = outfile.replace('.fits.gz','.png')
         plot_slr(outfile,pngfile,survey=survey)
-        plt.ion()
-
+    plt.ion()
+        

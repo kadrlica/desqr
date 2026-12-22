@@ -18,6 +18,7 @@ from desqr import const
 from desqr.const import OBJECT_ID, UNIQUE_ID, BANDS, NSIDES, MINBANDS, MINEPOCHS
 from desqr.const import BADMAG, BADVAL
 from desqr import utils
+from desqr.utils import set_memory_limit, sphere_centroid
 from desqr.utils import bfield, bfields, load_infiles, verbose
 from desqr.logger import logger
 
@@ -194,7 +195,32 @@ def coadd_coords(lon,lat,labels=None,index=None):
     -------
     lon,lat : output coordinates (deg)
     """
-    if labels is None: 
+    if labels is None:
+        labels = np.ones(len(lon),dtype=int)
+
+    if index is None: index = np.unique(labels)
+
+    lon_out, lat_out = sphere_centroid(lon, lat, stat='median',
+                                       labels=labels, index=index)
+    return lon_out, lat_out
+
+@verbose
+def coadd_coords_old(lon,lat,labels=None,index=None):
+    """
+    Calculated the median coordinates of each object.
+
+    Parameters
+    ----------
+    lon    : array of longitudes (deg)
+    lat    : array of longitudes (deg)
+    labels : object identifer for each detection
+    index  : unique list of objects
+
+    Returns
+    -------
+    lon,lat : output coordinates (deg)
+    """
+    if labels is None:
         labels = np.ones(len(lon),dtype=int)
 
     if index is None: index = np.unique(labels)
@@ -219,6 +245,9 @@ def coadd_coords(lon,lat,labels=None,index=None):
     lon_out, lat_out = hp.rotator.vec2dir(x_out,y_out,z_out,lonlat=True)
 
     # What about adding a dispersion?
+    #x_std = nd.standard_deviation(x,labels=labels,index=index)
+    #y_std = nd.standard_deviation(y,labels=labels,index=index)
+    #z_std = nd.standard_deviation(z,labels=labels,index=index)
 
     return lon_out % 360.0, lat_out
 
@@ -306,7 +335,7 @@ def coadd_class(class_star,labels,index=None):
     return class_avg, class_std, class_min, class_max
 
 @verbose
-def coadd_flags(flags,labels,index=None):
+def coadd_flags_old(flags,labels,index=None):
     if index is None: index = np.unique(labels)
 
     # Add some checks if flags can't be cast to np.uint8
@@ -316,7 +345,21 @@ def coadd_flags(flags,labels,index=None):
         bits = np.unpackbits(bin,axis=1)
         return np.packbits(np.any(bits,axis=0).astype(int))[0]
     
-    flags_or = nd.labeled_comprehension(flags,labels,index,array_or,out_dtype=int,default=0)
+    flags_or = nd.labeled_comprehension(flags,labels,index,array_or,
+                                        out_dtype=int,default=0)
+    return flags_or
+
+@verbose
+def coadd_flags(flags,labels,index=None):
+    if index is None: index = np.unique(labels)
+
+    # Bitwise OR per object via a single vectorized reduction.
+    # NOTE: assumes index == np.unique(labels), as in all current callers.
+    order = np.argsort(labels,kind='stable')
+    slab = labels[order]
+    starts = np.concatenate(([0],np.flatnonzero(slab[1:] != slab[:-1])+1))
+    assert len(starts) == len(index)
+    flags_or = np.bitwise_or.reduceat(flags[order].astype(int),starts)
     return flags_or
 
 @verbose
@@ -611,8 +654,8 @@ if __name__ == "__main__":
         logger.info("Memory limit: %.1fGB"%(soft/1024.**3))
 
     if args.bands: BANDS = args.bands
-    if args.min_bands: MINBANDS = args.min_bands
-    if args.min_epochs: MINEPOCHS = args.min_epochs
+    if args.min_bands is not None: MINBANDS = args.min_bands
+    if args.min_epochs is not None: MINEPOCHS = args.min_epochs
 
     if args.outfile and os.path.exists(args.outfile) and not args.force:
         logger.warning("Found %s; skipping..."%args.outfile)

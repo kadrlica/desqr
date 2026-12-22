@@ -21,7 +21,7 @@ from scipy import interpolate
 from desqr import downskim
 from desqr import match
 from desqr import utils
-from desqr.utils import mkdir, ang2disc
+from desqr.utils import mkdir, ang2disc, native_byteorder
 from desqr.const import BANDS, TAGS
 from desqr.logger import logger
 
@@ -531,8 +531,8 @@ def merge_refcat(catalog,refcat,angsep=1.0):
     sel = (sep < angsep)
 
     # Select sorted matched objects
-    df1 = pd.DataFrame(catalog[idx2[sel]].byteswap().newbyteorder())
-    df2 = pd.DataFrame(refcat[idx1[sel]].byteswap().newbyteorder())
+    df1 = pd.DataFrame(native_byteorder(catalog[idx2[sel]]))
+    df2 = pd.DataFrame(native_byteorder(refcat[idx1[sel]]))
     df2.rename(columns={'RA':'RA_REF','DEC':'DEC_REF'},inplace=True)
 
     # Return the merged data frame (note that columns will be duplicated)
@@ -672,10 +672,9 @@ if __name__ == "__main__":
             select = downskim.bliss_select
         elif TAG.startswith('MAGLITES'):
             select = downskim.maglites_select
-        elif TAG.startswith("DELVE"):
-            select = downskim.delve_select
+        #elif TAG.startswith("DELVE"):
+        #    select = downskim.delve_select
         else:
-            #raise Exception('Tag not found: %s'%TAG)
             logger.warning('Unrecognized tag: %s'%TAG)
             select = None
 
@@ -685,7 +684,7 @@ if __name__ == "__main__":
         try: 
             zps = calibrate(outfile, select, exp, args.survey,
                             args.force, transform=args.transform)
-        except Exception as e:
+        except RuntimeError as e:
             logger.error(str(e))
             status = 1
 

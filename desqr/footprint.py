@@ -253,7 +253,7 @@ def plot_footprint(filename,outfile=None,survey='delve',log=False):
     if outfile is None: 
         outfile=os.path.basename(filename).split('.')[0]+'.png'
     print("Writing %s..."%outfile)
-    plt.savefig(outfile,bbox_inches='tight')
+    plt.savefig(outfile)
     return fig,axes,smap
 
 if __name__ == "__main__":
@@ -266,17 +266,20 @@ if __name__ == "__main__":
     parser.add_argument('-e','--extclass',default=None,choices=['star','gal'])
     parser.add_argument('-m','--mag',action='store_true')
     parser.add_argument('-n','--nside',default=1024,type=int)
-    parser.add_argument('-p','--plot',action='store_true')
+    parser.add_argument('-p','--pix',default=None,type=int,action='append')
     parser.add_argument('-v','--verbose',action='store_true')
     parser.add_argument('--nproc',default=4,type=int)
 
     args = parser.parse_args()
 
     config = yaml.safe_load(open(args.configfile))
-    nside = args.nside
+    NSIDE = config['nside']
     survey = config['survey']
     catdir = config['catdir']
+    catbase = config['catbase']
 
+    # Output nside
+    nside = args.nside
     pixarea = hp.nside2pixarea(nside,degrees=True)
     if not args.extclass:
         outdir = mkdir('release/footprint')
@@ -307,9 +310,21 @@ if __name__ == "__main__":
         kwargs = dict(bands=b, mag=args.mag, color=args.color, extclass=args.extclass)
         func = functools.partial(selection_function, **kwargs)
         skymaps[b] = [func, empty(nside)]
-            
-    filenames = sorted(glob.glob(catdir+'/*_*.fits'))
+
+    # Find healpix pixels
+    if args.pix is not None:
+        pixels = args.pix
+    else:
+        pixels = np.arange(hp.nside2npix(config['nside']))
+
+    if len(pixels) == 0:
+        msg = "Invalid pixel: %s"%args.pix
+        raise Exception(msg)
+
+    filenames = [f"{catdir}/{catbase%p}" for p in pixels]
+    filenames = [f for f in filenames if os.path.exists(f)]
     #filenames = filenames[:100]
+
     print("Processing %i files..."%len(filenames))
 
     # Launch the jobs
@@ -338,9 +353,9 @@ if __name__ == "__main__":
         hp.write_map(outfile,counts,dtype=int)
         filenames.append(outfile)
 
-    if args.plot:
-        print("Plotting maps...")
-        for name in skymaps.keys():
-            outfile = join(outdir,outbase%(name,nside))
-            pngfile = outfile.replace('.fits.gz','.png')
-            plot_footprint(outfile,pngfile,survey=survey)
+    print("Plotting maps...")
+    for name in skymaps.keys():
+        outfile = join(outdir,outbase%(name,nside))
+        pngfile = outfile.replace('.fits.gz','.png')
+        plot_footprint(outfile,pngfile,survey=survey)
+        

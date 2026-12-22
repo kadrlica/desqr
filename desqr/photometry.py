@@ -34,7 +34,7 @@ from desqr import plotting
 from desqr.catalog import good_objects
 
 NSIDE = 32
-TYPES = ['gaia','gaia_dr2','gaia_edr3','gaia_dr3',
+TYPES = ['gaia','gaia_dr2','gaia_edr3','gaia_dr3', 'gaia_dr4',
          'des', 'des_dr2', 'des_y6',
          'delve_dr2', 'delve_dr3',
          'hpx_rms','wavg_rms']
@@ -42,7 +42,8 @@ COLUMNS = [OBJECT_ID,'RA','DEC']
 GAIA_DIR = {
     'dr2':'/data/delve01.b/data/gaia/dr2/healpix/',
     'edr3':'/data/delve01.b/data/gaia/edr3/healpix/',
-    'dr3':'/data/delve01.b/data/gaia/dr3/healpix/',    
+    'dr3':'/data/delve01.b/data/gaia/dr3/healpix/',
+    'dr4':'/data/delve01.b/data/gaia/dr4/healpix/',     
 }
 
 COADD_BASE = {
@@ -58,37 +59,53 @@ def plot_photometry(filename,outfile=None,survey='delve'):
     hpxmap = utils.masked_array(hpxmap)
     hpxmap *= 1000 # mmag
 
+    label = ''
     cbar_kwargs = dict()
     hpxmap_kwargs = dict(xsize=2000)
     hist_kwargs = dict(stats=True)
 
-    if '_rms_' in filename:    
-        label = 'MAG RMS (mmag)'
-    elif '_gaia_' in filename: 
-        label = r'$\Delta$(Gaia G) (mmag)'
+    # Deal with survey
+    if '_gaia_' in filename: 
+        label = r'$\Delta$(Gaia G)'
         hpxmap_kwargs['vmin'] = vmin = -15
         hpxmap_kwargs['vmax'] = vmax = 15
         hist_kwargs['bins'] = np.linspace(vmin,vmax)
     elif '_des_dr2_' in filename:  # This is when using FGCM v2.1 (from MAG_APER) 
-        label = r'$\Delta$(DES) (mmag)'
+        label = r'$\Delta$(DES DR2)'
         hpxmap_kwargs['vmin'] = vmin = -0.05
         hpxmap_kwargs['vmax'] = vmax = 0.05
         hist_kwargs['bins'] = np.linspace(vmin,vmax)
         survey='des'
-    elif '_des_y6_' in filename:  # This is when using FGCM v3.1 (from MAG_PSF)
-        label = r'$\Delta$(DES) (mmag)'
+    elif '_des_y6_' in filename:  # This is when using FGCM v3.1 (MAG_PSF from DELVE DR3)
+        label = r'$\Delta$(DES Y6)'
         hpxmap_kwargs['vmin'] = vmin = -3.0
         hpxmap_kwargs['vmax'] = vmax = 3.0
         hist_kwargs['bins'] = np.linspace(vmin,vmax)
         survey='des'
-    elif '_delve_' in filename:  
-        label = r'$\Delta$(DELVE) (mmag)'
-        hpxmap_kwargs['vmin'] = vmin = -3.0
-        hpxmap_kwargs['vmax'] = vmax = 3.0
+    elif '_delve_dr2_' in filename:  
+        label = r'$\Delta$(DELVE DR2)'
+        hpxmap_kwargs['vmin'] = vmin = -15.0
+        hpxmap_kwargs['vmax'] = vmax = 15.0
         hist_kwargs['bins'] = np.linspace(vmin,vmax)
-    else: 
-        label = None
+    elif '_delve_dr3_' in filename:  
+        label = r'$\Delta$(DELVE DR3)'
+        hpxmap_kwargs['vmin'] = vmin = -5.0
+        hpxmap_kwargs['vmax'] = vmax = 5.0
+        hist_kwargs['bins'] = np.linspace(vmin,vmax)
 
+    # Deal with scatter
+    for w in ['_std_','_rms_']:
+        if w in filename:
+            label += f" {w.strip('_').upper()}"
+            hpxmap_kwargs.pop('vmin')
+            hpxmap_kwargs.pop('vmax')
+            hist_kwargs.pop('bins')
+            hist_kwargs['percentiles'] = [0, 97.5]
+            break
+
+    if label:
+        label += ' (mmag)'
+        
     cbar_kwargs['label'] = label
 
     fig,axes,smap = plotting.plot_hpxmap_hist(hpxmap,survey,cbar_kwargs,hpxmap_kwargs,
@@ -101,7 +118,7 @@ def plot_photometry(filename,outfile=None,survey='delve'):
     logger.info("Writing %s..."%outfile)
     plt.savefig(outfile,bbox_inches='tight')
 
-def get_coadd_catalog(hpx,columns=['RA','DEC','WAVG_MAG_PSF_G'],version='des_dr2'):
+def get_coadd_catalog(hpx, columns=['RA','DEC','WAVG_MAG_PSF_G'], version='des_dr2'):
     """ Grab coadd catalogs """
     basename = COADD_BASE[version]
 
@@ -111,7 +128,7 @@ def get_coadd_catalog(hpx,columns=['RA','DEC','WAVG_MAG_PSF_G'],version='des_dr2
     if len(filenames):
         cat = load_infiles(filenames,columns=columns)
     else:
-        print(f"WARNING: Missing catalog for {hpx}; skipping...")
+        print(f"WARNING: Missing match catalog for {hpx}; skipping...")
         cat = None
     return cat
 
@@ -125,7 +142,12 @@ def get_gaia_catalog(hpx,columns=['RA','DEC','PHOT_G_MEAN_FLUX'],version='dr2'):
     cat = load_infiles(filenames,columns=columns)
 
     # Need to put the Gaia flux onto the AB system
-    if version in ('edr3', 'dr3'):
+    if version in ('dr4'):
+        # DR4 has no published AB ZP: Vega ZP 25.623715 measured from gaiadr4.gaia_source
+        # (phot_g_mean_mag + 2.5 log10 phot_g_mean_flux), + EDR3 AB-Vega offset 0.1136778,
+        # + 0.0036 mag archive -> v3.5 shift (https://www.cosmos.esa.int/web/gaia/dr4-passbands)
+        gzp_g = 25.7409927774
+    elif version in ('edr3', 'dr3'):
         #https://www.cosmos.esa.int/web/gaia/edr3-passbands
         gzp_g = 25.8010446445
     elif version in ('dr2'):
@@ -213,6 +235,13 @@ def gaia_transform(g, r, i, z, version='dr2'):
                  8.30152817e-04, -3.57980758e-04]
 
         fudgeShift = 2.4e-3 # Additive shift in peak (mag)
+    elif version in ('dr4'):
+        # DR4: i10g/r/i held at EDR3 values (unconstrained by data); fit to DELVE DR3
+        # WAVG_MAG_PSF over 56 x 10 deg2 DES fields (RA >= -30)
+        pars = [ 2.61815727e+00,  2.69372875e+00,  1.45644592e+00, -5.99023051e-04,
+                 4.19898024e-01,  2.74538163e-01,  2.64543570e-01,  1.00000000e-05,
+                 1.64902195e-03,  3.97867037e-05]
+        fudgeShift = -5.5e-4
     else:
         msg = "Unrecognized Gaia version: %s"%version
         raise Exception(msg)
@@ -403,11 +432,15 @@ def gaia_photometry(filename,nside=64,band=None,plot=False,version='edr3'):
 
     Returns
     -------
-    upix, stat : unique pixel and value of statistic (median) in that pixel
+    upix, stats : unique pixel and value of statistic (median, mean, std) in that pixel
     """
     if not os.path.exists(filename): 
         msg = "Couldn't find %s"%filename
         raise Exception(msg)
+
+    # Default return
+    upix = np.array([],dtype=int)
+    stats = {'median': np.array([]), 'mean': np.array([]), 'std': np.array([])}
 
     ra,dec,cat_G,gaia_G = gaia_match(filename,version)
     #ra,dec,cat_G,gaia_G = gaia_match_fgcm(filename,version)
@@ -415,20 +448,22 @@ def gaia_photometry(filename,nside=64,band=None,plot=False,version='edr3'):
     if len(ra) == 0:
         msg = "WARNING: No objects passing selection."
         print(msg)
-        return np.array([],dtype=int), np.array([])
+        return upix, stats
 
     diff  = cat_G - gaia_G
 
     pix = hp.ang2pix(nside,ra,dec,lonlat=True)
     upix = np.unique(pix)
-    stat = nd.median(diff,labels=pix,index=upix)
-
+    stats['median'] = nd.median(diff,labels=pix,index=upix)
+    stats['mean'] = nd.median(diff,labels=pix,index=upix)
+    stats['std'] = nd.standard_deviation(diff,labels=pix,index=upix)
+    
     if False:
         plt.figure()
         plt.hist(cat_G - ext_G)
         import pdb; pdb.set_trace()
         
-    return upix,stat
+    return upix,stats
 
 def coadd_photometry(filename,nside=64,band=None,plot=False,version='des_dr2'):
     """ Calculate the median spread between catalog and coadd catalog.
@@ -442,12 +477,16 @@ def coadd_photometry(filename,nside=64,band=None,plot=False,version='des_dr2'):
 
     Returns
     -------
-    upix, stat : unique pixel and value of statistic (median) in that pixel
+    upix, stats: unique pixel and value of statistic (median, mean, std) in that pixel
     """
     if not os.path.exists(filename): 
         msg = "Couldn't find %s"%filename
         raise Exception(msg)
 
+    # Default return
+    upix = np.array([],dtype=int)
+    stats = {'median': np.array([]), 'mean': np.array([]), 'std': np.array([])}
+    
     columns = ['RA','DEC']
     spread,nepochs = bfields(['WAVG_SPREAD_MODEL','NEPOCHS'],band)
     mag = bfield('WAVG_MAG_PSF',band)
@@ -466,19 +505,18 @@ def coadd_photometry(filename,nside=64,band=None,plot=False,version='des_dr2'):
     if ext is None:
         msg = "WARNING: No coadd objects in pixel: %s"%hpx
         logger.warning(msg)
-        return np.array([],dtype=int), np.array([])
+        return upix, stats
 
-    
     # Select stars with 16 < mag < 20
     sel = (np.fabs(ext[spread])<0.002) & \
           (ext[mag]>16) & (ext[mag]<20) & \
           (ext[nepochs] > 1)
     ext = ext[sel]
-
+    
     if len(ext) == 0:
         msg = "WARNING: No coadd objects passing selection in pixel: %s"%hpx
         logger.warning(msg)
-        return np.array([],dtype=int), np.array([])
+        return upix, stats
 
     # Load the test catalog
     cat = load_infiles([filename],columns)
@@ -492,12 +530,17 @@ def coadd_photometry(filename,nside=64,band=None,plot=False,version='des_dr2'):
     if len(cat) == 0:
         msg = "WARNING: No objects passing selection in: %s"%filename
         logger.warning(msg)
-        return np.array([],dtype=int), np.array([])
+        return upix, stats
 
     m = match_query(cat['RA'],cat['DEC'],ext['RA'],ext['DEC'])
     cut = 0.5 # arcsec
     sel = m[-1]*3600. < cut
 
+    if sel.sum() == 0:
+        msg = "WARNING: No matches in: %s"%filename
+        logger.warning(msg)
+        return upix, stats
+    
     cat_match = cat[m[0][sel]]
     ext_match = ext[m[1][sel]]
 
@@ -506,14 +549,16 @@ def coadd_photometry(filename,nside=64,band=None,plot=False,version='des_dr2'):
 
     pix = hp.ang2pix(nside,cat_match['RA'],cat_match['DEC'],lonlat=True)
     upix = np.unique(pix)
-    stat = nd.median(diff,labels=pix,index=upix)
-
+    stats['median'] = nd.median(diff,labels=pix,index=upix)
+    stats['mean'] = nd.mean(diff,labels=pix,index=upix)
+    stats['std'] = nd.standard_deviation(diff,labels=pix,index=upix)
+    
     if plot:
         plt.figure()
         plt.hist(diff)
         import pdb; pdb.set_trace()
         
-    return upix,stat
+    return upix,stats
 
 def wavg_rms_photometry(filename,nside=64,band=None,plot=False):
     """ Calculate the median WAVG_MAGRMS in pixels. 
@@ -529,11 +574,15 @@ def wavg_rms_photometry(filename,nside=64,band=None,plot=False):
 
     Returns
     -------
-    upix, stat : unique pixel and value of statistic (median) in that pixel
+    upix, stats : unique pixel and value of statistics (median, mean, std) in that pixel
     """
     if not os.path.exists(filename): 
         msg = "Couldn't find %s"%filename
         raise Exception(msg)
+
+    # Default return
+    upix = np.array([],dtype=int)
+    stats = {'median': np.array([]), 'mean': np.array([]), 'std': np.array([])}
 
     columns = ['RA','DEC']
     spread,nepochs = bfields(['WAVG_SPREAD_MODEL','NEPOCHS'],band)
@@ -560,18 +609,20 @@ def wavg_rms_photometry(filename,nside=64,band=None,plot=False):
     if len(cat) == 0:
         msg = "WARNING: No objects passing selection in: %s"%filename
         print(msg)
-        return np.array([],dtype=int), np.array([])
+        return upix,stats
 
     pix = hp.ang2pix(nside,cat['RA'],cat['DEC'],lonlat=True)
     upix = np.unique(pix)
-    stat = nd.median(cat[magrms],labels=pix,index=upix)
+    stats['median'] = nd.median(cat[magrms],labels=pix,index=upix)
+    stats['mean'] = nd.mean(cat[magrms],labels=pix,index=upix)
+    stats['std'] = nd.standard_deviation(cat[magrms],labels=pix,index=upix)
 
     if False:
         plt.figure()
         plt.hist(cat[magrms],bins=50)
         import pdb; pdb.set_trace()
         
-    return upix,stat
+    return upix,stats
 
 def hpx_rms_photometry(filename,nside=64,band=None,plot=False):
     """ Calculate the unweighted MAG RMS in pixels. 
@@ -586,11 +637,15 @@ def hpx_rms_photometry(filename,nside=64,band=None,plot=False):
 
     Returns
     -------
-    upix, stat : unique pixel and value of statistic (median) in that pixel
+    upix, stats : unique pixel and value of statistics (median, mean, std) in that pixel
     """
     if not os.path.exists(filename): 
         msg = "Couldn't find %s"%filename
         raise Exception(msg)
+
+    # Default return
+    upix = np.array([],dtype=int)
+    stats = {'median': np.array([]), 'mean': np.array([]), 'std': np.array([])}
 
     columns = ['RA','DEC']
     objid,spread,mag = ['QUICK_OBJECT_ID','SPREAD_MODEL','MAG_PSF']
@@ -610,9 +665,9 @@ def hpx_rms_photometry(filename,nside=64,band=None,plot=False):
     cat = cat[sel]
 
     if len(cat) == 0:
-        msg = "No objects passing selection in: %s"%filename
+        msg = "WARNING: No objects passing selection in: %s"%filename
         logger.warning(msg)
-        return np.array([],dtype=int), np.array([])
+        return upix, stats
 
     # Calculate "per object" quantities
     df = pd.DataFrame(cat)
@@ -624,14 +679,16 @@ def hpx_rms_photometry(filename,nside=64,band=None,plot=False):
 
     pix = hp.ang2pix(nside,ra,dec,lonlat=True)
     upix = np.unique(pix)
-    stat = nd.median(rms,labels=pix,index=upix)
-
+    stats['median'] = nd.median(rms,labels=pix,index=upix)
+    stats['mean'] = nd.mean(rms,labels=pix,index=upix)
+    stats['std'] = nd.standard_deviation(rms,labels=pix,index=upix)
+    
     if False:
         plt.figure()
         plt.hist(rms,bins=50,range=(np.nanmin(rms),np.nanmax(rms)))
         import pdb; pdb.set_trace()
         
-    return upix,stat
+    return upix,stats
 
 if __name__ == "__main__":
     import argparse
@@ -639,6 +696,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument('configfile',help='configuration file')
     parser.add_argument('-b','--band',default='r',choices=BANDS+['griz'])
+    parser.add_argument('--debug',action='store_true')
     parser.add_argument('-n','--nside',default=128,type=int)
     parser.add_argument('-o','--outbase',default='photo')
     parser.add_argument('-p','--pix',default=None,type=int,action='append')
@@ -667,7 +725,12 @@ if __name__ == "__main__":
     outbase = args.outbase
 
     kwargs = dict(nside=args.nside,band=band)
-    if args.type in ('gaia', 'gaia_dr3'):
+    if args.type in ('gaia', 'gaia_dr4'):
+        func = gaia_photometry
+        kwargs['version'] = 'dr4'
+        outbase += '_gaia_%(version)s'%kwargs
+        logger.info("Calculating offsets to Gaia %(version)s..."%kwargs)
+    elif args.type in ('gaia_dr3'):
         func = gaia_photometry
         kwargs['version'] = 'dr3'
         outbase += '_gaia_%(version)s'%kwargs
@@ -706,10 +769,10 @@ if __name__ == "__main__":
     else:
         pixels = np.arange(hp.nside2npix(NSIDE))
 
-    # Remove this...
+    # Small test region
     if False:
-        RA = [30,35]
-        DEC = [-25,-20]
+        RA = [180,275]
+        DEC = [-2,2]
         ra, dec = hp.pix2ang(NSIDE,pixels,lonlat=True)
         sel = (ra>RA[0]) & (ra<RA[1]) & (dec>DEC[0]) & (dec<DEC[1])
         pixels = pixels[sel]
@@ -720,37 +783,44 @@ if __name__ == "__main__":
      
     filenames = [filebase%p for p in pixels]
     filenames = [f for f in filenames if os.path.exists(f)]
+    if args.debug:
+        nfiles = 100
+        logger.warning(f"Running in debug mode with {nfiles} files...")
+        filenames = filenames[0:nfiles]
+        
     # This LMC hpx failed
-    filenames = [f for f in filenames if '11759' not in f]
+    #filenames = [f for f in filenames if '11759' not in f]
 
     if not len(filenames):
         msg = "No valid files found."
         raise Exception(msg)
     
     # Args must be tuple
-    print("Processing %i files..."%len(filenames))
+    logger.info("Processing %i files..."%len(filenames))
 
     arglist = list(zip(filenames))
 
     results = utils.multiproc(func,arglist,kwargs,processes=args.nproc)
-     
-    hpxmap = blank(nside)
-    if None in results:
-        print("WARNING: %i processes failed..."%results.count(None))
 
-    for pix,stat in [r for r in results if r is not None]:
-        hpxmap[pix] = stat
+    for stat in ['median','std']:
+        hpxmap = blank(nside)
+        if None in results:
+            logger.warning("WARNING: %i processes failed."%results.count(None))
+         
+        for pix, stats in [r for r in results if r is not None]:
+            hpxmap[pix] = stats[stat]
+         
+        hpxmap = utils.masked_array(hpxmap)
+         
+        outfile = os.path.join(outdir,outbase+f'_{stat}_n{nside}.fits.gz')
+        print("Writing %s..."%outfile)
+        hp.write_map(outfile,hpxmap,overwrite=True)
+         
+        print("Global Photometric Percentiles:")
+        utils.print_statistics(1000*hpxmap, q=[5,50,95], unit='mmag')
+         
+        print("Plotting %s..."%outfile)
+        pngfile = outfile.replace('.fits.gz','.png')
+        plot_photometry(outfile,pngfile,survey=survey)
 
-    hpxmap = utils.masked_array(hpxmap)
-
-    outfile = os.path.join(outdir,outbase+'_n%i.fits.gz'%nside)
-    print("Writing %s..."%outfile)
-    hp.write_map(outfile,hpxmap,overwrite=True)
-
-    print("Global Photometric Percentiles:")
-    utils.print_statistics(1000*hpxmap, q=[5,50,95], unit='mmag')
-
-    print("Plotting %s..."%outfile)
-    pngfile = outfile.replace('.fits.gz','.png')
-    plot_photometry(outfile,pngfile,survey=survey)
     plt.ion()

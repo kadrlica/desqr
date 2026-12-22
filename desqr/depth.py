@@ -159,8 +159,8 @@ def calculate_depth(filename, nside=NSIDE, snr=10.0,
             if nrows == 0: continue
             else: raise(e)
 
-        h, edges = np.histogram(data[mag], bins=np.arange(17, 30, 0.1))
-        mag_bright = edges[np.argmax(h)] - 3.
+        num, edges = np.histogram(data[mag], bins=np.arange(17, 30, 0.1))
+        mag_bright = edges[np.argmax(num)] - 3.
         mag_faint = edges.max()
 
         cut = (data[mag] > mag_bright) & (data[mag] < mag_faint)
@@ -220,7 +220,7 @@ def depth_psf_mag(filename, nside=NSIDE, snr=10.0):
 
 def depth_bdf_mag(filename, nside=NSIDE, snr=10.0):
     return calculate_depth(filename, nside, snr,
-                           mag='BDF_MAG', magerr='BDF_MAG', spread='SPREAD_MODEL',
+                           mag='BDF_MAG', magerr='BDF_MAG_ERR', spread='SPREAD_MODEL',
                            stargal=None)
 
 
@@ -282,7 +282,7 @@ if __name__ == "__main__":
     outdir = mkdir('release/depth')
 
     filenames = sorted(glob.glob(config['catdir'] + '/*_*.fits'))
-    #filenames = filenames[:100]
+    #filenames = filenames[:1000]
     arglist = list(zip(filenames,))
     kwargs = dict(nside=args.nside,snr=args.snr)
 
@@ -294,8 +294,8 @@ if __name__ == "__main__":
         func = depth_psf_mag
     elif args.type == 'bdf_mag': 
         func = depth_bdf_mag
-
-    else: raise Exception('Unrecognized magnitude: %s'%args.type)
+    else:
+        raise Exception('Unrecognized magnitude: %s'%args.type)
 
     out = utils.multiproc(func,arglist,kwargs,processes=args.nproc)
 
@@ -310,14 +310,13 @@ if __name__ == "__main__":
 
         outfile = join(outdir,basename+'_%s_n%i.fits.gz'%(b,NSIDE))
         logger.info("Writing %s..."%outfile)
-        hp.write_map(outfile,hpxmap,overwrite=True)
+        hp.write_map(outfile, hpxmap, overwrite=True, dtype='float32')
 
     for b in BANDS:
         outfile = join(outdir,basename+'_%s_n%i.fits.gz'%(b,NSIDE))
         logger.info("Plotting %s..."%outfile)
         pngfile = outfile.replace('.fits.gz','.png')
         plot_depth(outfile,pngfile,survey=survey)
-
 
 
 ###def depth_psf(infile,nside=NSIDE,snr=10.):

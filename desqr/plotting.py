@@ -38,19 +38,20 @@ def draw_peak_hist(hpxmap,**kwargs):
     ax = plt.gca()
 
     data = utils.masked_array(hpxmap)
-    vmin,vmax = utils.calc_statistics(hpxmap, q=[0.1, 99.9])['p']
+    percentiles = kwargs.pop('percentiles', [0.1, 99.9])
+    vmin,vmax = utils.calc_statistics(hpxmap, q=percentiles)['p']
     vmin = kwargs.pop('vmin', vmin)
     vmax = kwargs.pop('vmax', vmax)
     nbins = kwargs.pop('nbins',100)
     defaults = dict(bins=np.linspace(vmin,vmax,nbins),
-                    histtype='step',density=True,lw=1.5,
-                    peak=False,quantiles=False,color='k')
+                    histtype='step',density=True,lw=1.5, color='k',
+                    peak=False,quantiles=False,stats=False,overflow=False)
     setdefaults(kwargs,defaults)
 
-    do_stats = kwargs.pop('stats')
-    do_peak = kwargs.pop('peak')
-    do_quantiles = kwargs.pop('quantiles')
-    do_overflow = kwargs.pop('overflow',True)
+    do_stats = kwargs.pop('stats', False)
+    do_peak = kwargs.pop('peak', False)
+    do_quantiles = kwargs.pop('quantiles', False)
+    do_overflow = kwargs.pop('overflow', True)
     # Deal with bug: https://github.com/matplotlib/matplotlib/issues/6448/
     if do_overflow:
         data = np.clip(data, kwargs['bins'].min(), kwargs['bins'].max())
@@ -90,7 +91,9 @@ def create_hpxmap_hist_figure():
     return fig, gridspec
 
 def plot_hpxmap_hist(hpxmap,survey=None,
-                     cbar_kwargs=dict(),hpxmap_kwargs=dict(),hist_kwargs=dict()):
+                     cbar_kwargs=dict(),
+                     hpxmap_kwargs=dict(),
+                     hist_kwargs=dict()):
     """Plot two-panel figure with skymap and histogram.
     
     Parameters
@@ -159,15 +162,16 @@ def draw_footprint(hpxmap,proj='car',**kwargs):
         hpxmap = np.ma.MaskedArray(hpxmap,mask=mask)
     pix = np.where(~hpxmap.mask)
 
-    vmin,vmax = np.percentile(hpxmap[pix],[0.5,99.5])
-    #vmin,vmax = np.percentile(hpxmap[pix],[0.5,99])
+    extent = kwargs.pop('extent',[180,-180,-90,20])
+    xmin,xmax,ymin,ymax = extent
+
+    percentiles = kwargs.pop('percentiles', [0.5,99.5])
+    vmin,vmax = np.percentile(hpxmap[pix],percentiles)
 
     kwargs.setdefault('vmin',vmin)
     kwargs.setdefault('vmax',vmax)
     kwargs.setdefault('rasterized',True)
     kwargs.setdefault('cmap','viridis')
-    extent = kwargs.pop('extent',[180,-180,-90,20])
-    xmin,xmax,ymin,ymax = extent
 
     nside = hp.npix2nside(len(hpxmap))
 

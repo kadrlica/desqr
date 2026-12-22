@@ -5,7 +5,8 @@ import subprocess
 
 from desqr.utils import mkdir
 
-SECTIONS = ['footprint','stargal','color','astrometry','depth','photometry','slr']
+# Trying to order from short to long runtime
+SECTIONS = ['footprint','stargal','color','astrometry','epochs','depth','slr','photometry']
 
 if __name__ == "__main__":
     from desqr.parser import Parser
@@ -33,7 +34,7 @@ if __name__ == "__main__":
         if args.bands: bands = args.bands
         else:          bands = config['bands'] + [all_bands]
 
-        cmd = '%s %s -p -n %i'%(exe,args.configfile,nside)
+        cmd = '%s %s -n %i'%(exe,args.configfile,nside)
         cmd += ' --mag' # always apply magnitude selection
         cmd += ' --nproc %s'%args.nproc # number of parallel processes
         cmd += ' -v' if args.verbose else ''
@@ -53,7 +54,7 @@ if __name__ == "__main__":
         else:          bands = config['bands'] + [all_bands]
 
         for cls in ['star','gal']:
-            cmd = '%s %s -p -n %i'%(exe,args.configfile,nside)
+            cmd = '%s %s -n %i'%(exe,args.configfile,nside)
             cmd += ' --mag' # always apply magnitude selection
             cmd += ' -e %s'%cls 
             cmd += ' --nproc %s'%args.nproc # number of parallel processes
@@ -74,7 +75,7 @@ if __name__ == "__main__":
         #bands = ['gi']
 
         for cls in ['star']:
-            cmd = '%s %s -p -n %i'%(exe,args.configfile,nside)
+            cmd = '%s %s -n %i'%(exe,args.configfile,nside)
             cmd += ' --color'
             #cmd += ' --mag' if args.mag else ''  # magnitude selection applied by color
             cmd += ' -e %s'%cls
@@ -83,6 +84,30 @@ if __name__ == "__main__":
             cmd += ' '+' '.join(['-b '+b for b in bands])
 
             logfile = os.path.join(logdir,'color_%s.log'%cls)
+            submit = 'csub -q %s -n %s -o %s %s'%(args.queue, args.njobs, logfile, cmd)
+            if args.verbose: print(submit)
+            subprocess.call(submit,shell=True)
+
+    if 'epochs' in sections:
+        print("Calculating survey epochs...")
+        exe = 'epochs.py'
+
+        nside = 256 if args.nside is None else args.nside
+        if args.bands: bands = args.bands
+        else:          bands = config['bands'] + [all_bands]
+
+        # Default 'all' does nepochs and mjd_obs in a single pass
+        types = args.types if args.types else ['all']
+
+        for t in types:
+            print(f"  type: {t}")
+            cmd = '%s %s -n %i --type %s'%(exe,args.configfile,nside,t)
+            cmd += ' --nproc %s'%args.nproc # number of parallel processes
+            cmd += ' -v' if args.verbose else ''
+            cmd += ' --debug' if args.debug else ''
+            cmd += ' '+' '.join(['-b '+b for b in bands])
+
+            logfile = os.path.join(logdir,'epochs_%s.log'%t)
             submit = 'csub -q %s -n %s -o %s %s'%(args.queue, args.njobs, logfile, cmd)
             if args.verbose: print(submit)
             subprocess.call(submit,shell=True)
@@ -95,8 +120,8 @@ if __name__ == "__main__":
         types = [
             ['psf',     [5,10]], # sextractor psf
             ['auto',    [5,10]], # sextractor auto
-            #['psf_mag', [5,10]], # fitvd psf
-            #['bdf_mag', [5,10]], # fitvd bdf
+            ['psf_mag', [5,10]], # fitvd psf
+            ['bdf_mag', [5,10]], # fitvd bdf
         ]
         for t,snrs in types:
             if args.types and t not in args.types: continue
@@ -120,7 +145,8 @@ if __name__ == "__main__":
             ['hpx_rms'  , ['g','r','i','z']],
             #['gaia_dr2' , ['r']],
             #['gaia_edr3', ['r']],
-            ['gaia_dr3', ['r']],
+            #['gaia_dr3', ['r']],
+            ['gaia_dr4', ['r']],
         ]
 
         for t,bands in types:
@@ -131,7 +157,8 @@ if __name__ == "__main__":
                 cmd = '%s %s -b %s --type %s'%(exe,args.configfile,b,t)
                 cmd += ' --nproc %s'%args.nproc # number of parallel processes
                 cmd += ' -v' if args.verbose else ''
-                 
+                cmd += ' --debug' if args.debug else ''
+
                 logfile = os.path.join(logdir,'astrometry_%s_%s.log'%(t,b))
                 submit = 'csub -q %s -n %s -o %s %s'%(args.queue, args.njobs, logfile, cmd)
                 if args.verbose: print(submit)
@@ -140,6 +167,26 @@ if __name__ == "__main__":
                 if t not in ['hpx_rms']: 
                     print(f"INFO: External astrometry runs one band: {b}.")
                     break
+
+    if 'slr' in sections:
+        print("Calculting stellar locus regression...")
+        exe = 'stellar_locus.py'
+        
+        types  = ['best', 'wavg']       # sextractor
+        types += ['psf_mag', 'bdf_mag'] # fitvd
+
+        for t in types:
+            if args.types and t not in args.types: continue
+            print(f"  type: {t}")
+
+            cmd = '%s %s --type %s'%(exe, args.configfile, t)
+            cmd += ' --nproc %s'%args.nproc # number of parallel processes
+            cmd += ' -v' if args.verbose else ''
+            
+            logfile = os.path.join(logdir,'slr_%s.log'%(t))
+            submit = 'csub -q %s -n %s -o %s %s'%(args.queue,args.njobs,logfile,cmd)
+            if args.verbose: print(submit)
+            subprocess.call(submit,shell=True)
 
     if 'photometry' in sections:
         print("Calculting photometric scatter...")
@@ -155,6 +202,7 @@ if __name__ == "__main__":
             #['gaia_dr2' , ['griz']],
             #['gaia_edr3', ['griz']],
             ['gaia_dr3', ['griz']],
+            ['gaia_dr4', ['griz']],
         ]
 
         for t,bands in types:
@@ -168,28 +216,10 @@ if __name__ == "__main__":
                 cmd = '%s %s -b %s --type %s'%(exe,args.configfile,b,t)
                 cmd += ' --nproc %s'%args.nproc # number of parallel processes
                 cmd += ' -v' if args.verbose else ''
+                cmd += ' --debug' if args.debug else ''
             
                 logfile = os.path.join(logdir,'photometry_%s_%s.log'%(t,b))
                 submit = 'csub -q %s -n %s -o %s %s'%(args.queue,args.njobs,logfile,cmd)
                 if args.verbose: print(submit)
                 subprocess.call(submit,shell=True)
 
-    if 'slr' in sections:
-        print("Calculting stellar locus regression...")
-        exe = 'stellar_locus.py'
-        
-        types = ['best', 'wavg']
-        #types += ['psf_mag', 'bdf_mag']
-
-        for t in types:
-            if args.types and t not in args.types: continue
-            print(f"  type: {t}")
-
-            cmd = '%s %s --type %s'%(exe, args.configfile, t)
-            cmd += ' --nproc %s'%args.nproc # number of parallel processes
-            cmd += ' -v' if args.verbose else ''
-            
-            logfile = os.path.join(logdir,'slr_%s.log'%(t))
-            submit = 'csub -q %s -n %s -o %s %s'%(args.queue,args.njobs,logfile,cmd)
-            if args.verbose: print(submit)
-            subprocess.call(submit,shell=True)

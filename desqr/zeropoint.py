@@ -10,7 +10,6 @@ import logging
 
 import numpy as np
 import numpy.lib.recfunctions as rfn
-np.seterr(divide='ignore')
 import pandas as pd
 import fitsio
 
@@ -18,20 +17,25 @@ from desqr import utils
 from desqr.logger import logger
 from desqr.const import BADMAG,BADZP
 
+#np.seterr(divide='ignore')
+
 DATACOLS = ['EXPNUM','CCDNUM','FLUX_PSF','FLUXERR_PSF','FLUX_AUTO','FLUXERR_AUTO']
 ZPCOLS   = ['EXPNUM','CCDNUM','MAG_ZERO','SIGMA_MAG_ZERO','FLAG']
 OUTCOLS  = ['MAG_PSF','MAGERR_PSF','MAG_AUTO','MAGERR_AUTO','MAG_ZERO','SIGMA_MAG_ZERO','ZP_FLAG']
 
 def calc_mag(flux,zeropoint):
     """ Calculate magnitude from flux and zeropoint using Pogson's law. """
-    mag = -2.5 * np.log10(flux) + zeropoint
+    with np.errstate(divide='ignore', invalid='ignore'):
+        mag = -2.5 * np.log10(flux) + zeropoint
     mag[~np.isfinite(mag)] = BADMAG
     mag[(zeropoint>90)|(zeropoint<0)] = BADMAG
     return mag
 
 def calc_magerr(flux,fluxerr):
     """ Calculate magnitude error from flux and flux error. """
-    magerr = 2.5/np.log(10) * (fluxerr/flux)
+    with np.errstate(divide='ignore', invalid='ignore'):
+        magerr = 2.5/np.log(10) * (fluxerr/flux)
+    magerr[flux <= 0] = BADMAG
     magerr[~np.isfinite(magerr)] = BADMAG
     return magerr
 
@@ -52,7 +56,7 @@ def read_blacklist(blacklist):
         ext = os.path.splitext(blacklist)[-1]
         if blacklist.endswith(('.csv','.csv.gz')):
             bl = pd.read_csv(blacklist).to_records(index=False)
-            bl.dtype.names = map(str.upper,bl.dtype.names)
+            bl.dtype.names = list(map(str.upper,bl.dtype.names))
         elif blacklist.endswith(('.fits','.fz','.fits.gz')):
             bl = fitsio.read(blacklist,trim_strings=True)
         else:
@@ -73,11 +77,11 @@ def read_zeropoint(zeropoint,blacklist=None):
 
     if zeropoint.endswith(('.csv','.csv.gz')):
         zp = pd.read_csv(zeropoint).to_records(index=False)
-        zp.dtype.names = map(str.upper,zp.dtype.names)
+        zp.dtype.names = list(map(str.upper,zp.dtype.names))
     elif zeropoint.endswith(('.fits','.fz','.fits.gz')):
         zp = fitsio.read(zeropoint,ext=1,columns=ZPCOLS)
     else:
-        msg = "Unrecognized zeropoint: %s"%ext
+        msg = "Unrecognized zeropoint: %s"%zeropoint
         raise Exception(msg)
 
     # Rename FLAG to ZP_FLAG
@@ -145,7 +149,7 @@ def zeropoint(data,zp):
 
     for expnum in expnums:
         zidx = np.where(zp['EXPNUM'] == expnum)[0]
-        if zidx.sum() == 0:
+        if len(zidx) == 0:
             logger.debug("No zeropoint for exposure: %i"%expnum)
             continue
         

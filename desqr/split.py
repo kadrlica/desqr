@@ -129,7 +129,7 @@ def split_doubles(epochs, kmeans_iterations=3, objid='QUICK_OBJECT_ID'):
 
         obj_offsets.loc[:,'SPLIT_FLAG'] = 'split'
         if len(failed_split)>0:
-            obj_offsets.loc[failed_split, ['SPLIT_FLAG']] == 'failed split'
+            obj_offsets.loc[failed_split, ['SPLIT_FLAG']] = 'failed split'
 
         epochs = obj_offsets.reset_index().set_index([objid, 'EXPNUM'])
         epochs.drop(['REF_RA_RAD', 'REF_DEC_RAD', 'MIN_HAVANG'], axis=1, inplace=True)
@@ -215,11 +215,17 @@ def split_qcat(qcat, objid='QUICK_OBJECT_ID'):
     if len(merged)>0:
         epochs.loc[merged, 'SPLIT_FLAG'] = 'merged'
 
-    to_split = epochs.query("SPLIT_FLAG=='doubled'").copy()
-    split = split_doubles(to_split,objid=objid)
-
+    # Use del to save memory
     unsplit = epochs.query("SPLIT_FLAG!='doubled'")
-    epochs = pd.concat([split, unsplit])
+    to_split = epochs.query("SPLIT_FLAG=='doubled'").copy()
+    del epochs
+    
+    split = split_doubles(to_split,objid=objid)
+    del to_split
+    
+    epochs = pd.concat([split, unsplit], copy=False)
+    del split, unsplit
+    
     epochs.sort_values(by='orig_row_num', inplace=True)
     epochs.drop(['orig_row_num'], axis = 1, inplace = True, errors = 'ignore')
     epochs.reset_index(inplace=True)

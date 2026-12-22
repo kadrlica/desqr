@@ -75,8 +75,8 @@ def run_pool(func, args, **kwargs):
     global counter
     kwargs.setdefault('processes',30)
     counter = Value('i',0)
-    pool = Pool(initializer=init_counter, initargs=(counter,),**kwargs)
-    return pool.map(func,args)
+    with Pool(initializer=init_counter, initargs=(counter,),**kwargs) as pool:
+        return pool.map(func,args)
 
 def check_files(explist,files):
     """ Check that file exist """
@@ -107,10 +107,9 @@ def count_objects(args):
     f,nfiles,band = args
     print_running(counter.value,nfiles,indent=4,step=1)
 
-    fits = fitsio.FITS(f,'r')
-    num = fits[1].get_nrows()
-    hpx = (fits[1].read_header().get('HPX') is not None)
-    fits.close()
+    hdr = fitsio.read_header(f, ext=1)
+    num = hdr['NAXIS1']
+    hpx = hdr.get('HPX') is not None
 
     # Ignore low numbers of objects in pixelized files
     if (not hpx) and (num < 5e3 if band=='Y' else num < 1e4):
@@ -242,7 +241,7 @@ def check_header_keys(args):
 if __name__ == "__main__":
     from desqr.parser import Parser
     parser = Parser(description=__doc__)
-    parser.add_argument('-s','--section',dest='sections',default=None,
+    parser.add_argument('-r','--run',dest='sections',default=None,
                         action='append',choices=SECTIONS)
     args = parser.parse_args()
 
@@ -373,7 +372,7 @@ if __name__ == "__main__":
                 nfiles = len(files)
                 arglist = [(f,nfiles,band) for f in files]
 
-                if CATCOUNT == 0:
+                if CATCOUNT is None:
                     # Only need to run these once across bands
                     print(2*' '+"Objects:")
                     out = run_pool(count_objects,arglist)
@@ -390,16 +389,18 @@ if __name__ == "__main__":
                 print(FAIL if np.any(out) else OK)
 
     if 'nan' in sections:
-        if not dir_exists(catdir): pass
-        if not dir_exists(keydir): pass
-        
-        files = sorted(glob.glob(catdir+'/*.fits'))
-        nfiles = len(files)
-        arglist = [(f,nfiles,band) for f in files]
+        if dir_exists(catdir) and dir_exists(keydir): 
+            files = sorted(glob.glob(catdir+'/*.fits'))
+            nfiles = len(files)
+            arglist = [(f,nfiles,bands[0]) for f in files]
 
-        print(2*' '+"NaN:")
-        out = run_pool(check_nan,arglist)
-        print(FAIL if np.any(out) else OK)
+            print(2*' '+"NaN:")
+            out = run_pool(check_nan,arglist)
+            print(FAIL if np.any(out) else OK)
+        else:
+            print(f"Directories don't exist:")
+            print(f"  {catdir}: {dir_exists(catdir)}")
+            print(f"  {keydir}: {dir_exists(keydir)}")
 
     print("\nDone.")
                 

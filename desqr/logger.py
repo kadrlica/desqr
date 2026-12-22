@@ -15,9 +15,8 @@ class SpecialFormatter(logging.Formatter):
     DEFAULT_FORMAT = "%(message)s"
 
     def format(self, record):
-        self._fmt = self.FORMATS.get(record.levelno, self.DEFAULT_FORMAT)
+        self._style._fmt = self._fmt = self.FORMATS.get(record.levelno, self.DEFAULT_FORMAT)
         return super().format(record)
-
 
 def get_logger(name="desqr", level=logging.INFO):
     """Create and return a configured logger instance.
@@ -36,7 +35,8 @@ def get_logger(name="desqr", level=logging.INFO):
         logger.addHandler(handler)
     logger.setLevel(level)
     logger.propagate = False
-    [setattr(logger, k, v) for k, v in logging._nameToLevel.items()]
+    for k, v in logging._nameToLevel.items():
+            setattr(logger, k, v)
     return logger
 
 logger = get_logger()
